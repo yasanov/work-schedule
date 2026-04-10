@@ -60,4 +60,67 @@ class Vacation
 
         return $this;
     }
+
+    public function removeUser(User $user): static
+    {
+        if ($this->users->removeElement($user)) {
+            $this->touch();
+        }
+
+        return $this;
+    }
+
+    public function getStartDate(): DateTimeImmutable
+    {
+        return $this->startDate;
+    }
+
+    public function setStartDate(DateTimeImmutable $startDate): static
+    {
+        $this->startDate = $startDate;
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getEndDate(): DateTimeImmutable
+    {
+        return $this->endDate;
+    }
+
+    public function setEndDate(DateTimeImmutable $endDate): static
+    {
+        $this->endDate = $endDate;
+        $this->touch();
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getExDates(): array
+    {
+        return $this->exDates;
+    }
+
+    /** @param list<string> $exDates */
+    public function setExDates(array $exDates): static
+    {
+        $this->exDates = array_values($exDates);
+        $this->touch();
+
+        return $this;
+    }
+
+    public function getComment(): ?string
+    {
+        return $this->comment;
+    }
+
+    public function setComment(?string $comment): static
+    {
+        $this->comment = $comment;
+        $this->touch();
+
+        return $this;
+    }
 }

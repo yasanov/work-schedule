@@ -17,6 +17,9 @@ trait ActivableTrait
     public function activate(): static
     {
         $this->isActive = true;
+        if (method_exists($this, 'touch')) {
+            $this->touch();
+        }
 
         return $this;
     }
@@ -24,6 +27,9 @@ trait ActivableTrait
     public function deactivate(): static
     {
         $this->isActive = false;
+        if (method_exists($this, 'touch')) {
+            $this->touch();
+        }
 
         return $this;
     }

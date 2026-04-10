@@ -62,6 +62,15 @@ class Shift
         return $this;
     }
 
+    public function removeUser(User $user): static
+    {
+        if ($this->users->removeElement($user)) {
+            $this->touch();
+        }
+
+        return $this;
+    }
+
     public function getShiftType(): ShiftType
     {
         return $this->shiftType;

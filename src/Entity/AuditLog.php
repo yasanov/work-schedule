@@ -40,4 +40,25 @@ class AuditLog
         $this->entityId = $entityId;
         $this->action = $action;
     }
+
+    public function setActor(?User $actor): static
+    {
+        $this->actor = $actor;
+
+        return $this;
+    }
+
+    public function setBeforeData(?array $beforeData): static
+    {
+        $this->beforeData = $beforeData;
+
+        return $this;
+    }
+
+    public function setAfterData(?array $afterData): static
+    {
+        $this->afterData = $afterData;
+
+        return $this;
+    }
 }
