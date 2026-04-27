@@ -7,6 +7,9 @@ use App\Entity\RecurringShift;
 use App\Entity\Shift;
 use App\Entity\User;
 use App\Entity\Vacation;
+use App\Repository\RecurringShiftRepository;
+use App\Repository\ShiftRepository;
+use App\Repository\VacationRepository;
 use App\Service\ApiViewService;
 use App\Service\AuditLogger;
 use App\Service\EntityResolver;
@@ -28,6 +31,9 @@ final class ScheduleEntityController extends BaseApiController
         private readonly AuditLogger $auditLogger,
         private readonly ShiftWarningService $shiftWarningService,
         private readonly ScheduleEntityService $scheduleEntityService,
+        private readonly ShiftRepository $shiftRepository,
+        private readonly RecurringShiftRepository $recurringShiftRepository,
+        private readonly VacationRepository $vacationRepository,
     ) {
     }
 
@@ -36,7 +42,7 @@ final class ScheduleEntityController extends BaseApiController
     {
         return $this->success(array_map(
             $this->apiView->shift(...),
-            $this->entityManager->getRepository(Shift::class)->findBy(['isActive' => true], ['startAt' => 'ASC']),
+            $this->shiftRepository->findActiveOrderedByStartAt(),
         ));
     }
 
@@ -44,7 +50,7 @@ final class ScheduleEntityController extends BaseApiController
     public function shift(string $id): Response
     {
         return $this->item($this->apiView->shift(
-            $this->entityResolver->get(Shift::class, $id, 'Смена не найдена.')
+            $this->entityResolver->get(Shift::class, $id, 'РЎРјРµРЅР° РЅРµ РЅР°Р№РґРµРЅР°.')
         ));
     }
 
@@ -63,7 +69,7 @@ final class ScheduleEntityController extends BaseApiController
     public function updateShift(string $id, Request $request): Response
     {
         /** @var Shift $shift */
-        $shift = $this->entityResolver->get(Shift::class, $id, 'Смена не найдена.');
+        $shift = $this->entityResolver->get(Shift::class, $id, 'РЎРјРµРЅР° РЅРµ РЅР°Р№РґРµРЅР°.');
         $before = $this->apiView->shift($shift);
 
         $this->scheduleEntityService->updateShift($shift, $this->requestData($request));
@@ -78,7 +84,7 @@ final class ScheduleEntityController extends BaseApiController
     public function deleteShift(string $id): Response
     {
         /** @var Shift $shift */
-        $shift = $this->entityResolver->get(Shift::class, $id, 'Смена не найдена.');
+        $shift = $this->entityResolver->get(Shift::class, $id, 'РЎРјРµРЅР° РЅРµ РЅР°Р№РґРµРЅР°.');
         $before = $this->apiView->shift($shift);
 
         $this->scheduleEntityService->deleteShift($shift);
@@ -94,7 +100,7 @@ final class ScheduleEntityController extends BaseApiController
     {
         return $this->success(array_map(
             $this->apiView->recurringShift(...),
-            $this->entityManager->getRepository(RecurringShift::class)->findBy(['isActive' => true], ['createdAt' => 'ASC']),
+            $this->recurringShiftRepository->findActiveOrderedByCreatedAt(),
         ));
     }
 
@@ -102,7 +108,7 @@ final class ScheduleEntityController extends BaseApiController
     public function recurringShift(string $id): Response
     {
         return $this->item($this->apiView->recurringShift(
-            $this->entityResolver->get(RecurringShift::class, $id, 'Повторяющаяся смена не найдена.')
+            $this->entityResolver->get(RecurringShift::class, $id, 'РџРѕРІС‚РѕСЂСЏСЋС‰Р°СЏСЃСЏ СЃРјРµРЅР° РЅРµ РЅР°Р№РґРµРЅР°.')
         ));
     }
 
@@ -121,7 +127,7 @@ final class ScheduleEntityController extends BaseApiController
     public function updateRecurringShift(string $id, Request $request): Response
     {
         /** @var RecurringShift $entity */
-        $entity = $this->entityResolver->get(RecurringShift::class, $id, 'Повторяющаяся смена не найдена.');
+        $entity = $this->entityResolver->get(RecurringShift::class, $id, 'РџРѕРІС‚РѕСЂСЏСЋС‰Р°СЏСЃСЏ СЃРјРµРЅР° РЅРµ РЅР°Р№РґРµРЅР°.');
         $before = $this->apiView->recurringShift($entity);
 
         $this->scheduleEntityService->updateRecurringShift($entity, $this->requestData($request));
@@ -136,7 +142,7 @@ final class ScheduleEntityController extends BaseApiController
     public function deleteRecurringShift(string $id): Response
     {
         /** @var RecurringShift $entity */
-        $entity = $this->entityResolver->get(RecurringShift::class, $id, 'Повторяющаяся смена не найдена.');
+        $entity = $this->entityResolver->get(RecurringShift::class, $id, 'РџРѕРІС‚РѕСЂСЏСЋС‰Р°СЏСЃСЏ СЃРјРµРЅР° РЅРµ РЅР°Р№РґРµРЅР°.');
         $before = $this->apiView->recurringShift($entity);
 
         $this->scheduleEntityService->deleteRecurringShift($entity);
@@ -152,7 +158,7 @@ final class ScheduleEntityController extends BaseApiController
     {
         return $this->success(array_map(
             $this->apiView->vacation(...),
-            $this->entityManager->getRepository(Vacation::class)->findBy(['isActive' => true], ['startDate' => 'ASC']),
+            $this->vacationRepository->findActiveOrderedByStartDate(),
         ));
     }
 
@@ -160,7 +166,7 @@ final class ScheduleEntityController extends BaseApiController
     public function vacation(string $id): Response
     {
         return $this->item($this->apiView->vacation(
-            $this->entityResolver->get(Vacation::class, $id, 'Отпуск не найден.')
+            $this->entityResolver->get(Vacation::class, $id, 'РћС‚РїСѓСЃРє РЅРµ РЅР°Р№РґРµРЅ.')
         ));
     }
 
@@ -179,7 +185,7 @@ final class ScheduleEntityController extends BaseApiController
     public function updateVacation(string $id, Request $request): Response
     {
         /** @var Vacation $entity */
-        $entity = $this->entityResolver->get(Vacation::class, $id, 'Отпуск не найден.');
+        $entity = $this->entityResolver->get(Vacation::class, $id, 'РћС‚РїСѓСЃРє РЅРµ РЅР°Р№РґРµРЅ.');
         $before = $this->apiView->vacation($entity);
 
         $this->scheduleEntityService->updateVacation($entity, $this->requestData($request));
@@ -194,7 +200,7 @@ final class ScheduleEntityController extends BaseApiController
     public function deleteVacation(string $id): Response
     {
         /** @var Vacation $entity */
-        $entity = $this->entityResolver->get(Vacation::class, $id, 'Отпуск не найден.');
+        $entity = $this->entityResolver->get(Vacation::class, $id, 'РћС‚РїСѓСЃРє РЅРµ РЅР°Р№РґРµРЅ.');
         $before = $this->apiView->vacation($entity);
 
         $this->scheduleEntityService->deleteVacation($entity);
@@ -217,3 +223,4 @@ final class ScheduleEntityController extends BaseApiController
         ], $status);
     }
 }
+
