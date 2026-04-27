@@ -4,6 +4,7 @@ namespace App\Controller\Api\Admin;
 
 use App\Controller\Api\BaseApiController;
 use App\Entity\User;
+use App\Repository\UserRepository;
 use App\Service\AdminUserService;
 use App\Service\ApiViewService;
 use App\Service\AuditLogger;
@@ -22,6 +23,7 @@ final class UserController extends BaseApiController
         private readonly ApiViewService $apiView,
         private readonly AuditLogger $auditLogger,
         private readonly AdminUserService $adminUserService,
+        private readonly UserRepository $userRepository,
     ) {
     }
 
@@ -30,7 +32,7 @@ final class UserController extends BaseApiController
     {
         return $this->success(array_map(
             $this->apiView->user(...),
-            $this->entityManager->getRepository(User::class)->findBy(['isActive' => true], ['fullName' => 'ASC']),
+            $this->userRepository->findActiveOrderedByFullName(),
         ));
     }
 
@@ -84,3 +86,4 @@ final class UserController extends BaseApiController
         return $this->empty();
     }
 }
+
