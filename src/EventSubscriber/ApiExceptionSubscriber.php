@@ -3,6 +3,7 @@
 namespace App\EventSubscriber;
 
 use App\Api\ApiException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
@@ -26,6 +27,18 @@ final class ApiExceptionSubscriber implements EventSubscriberInterface
         }
 
         $exception = $event->getThrowable();
+        if ($exception instanceof UniqueConstraintViolationException) {
+            $event->setResponse(new JsonResponse([
+                'error' => [
+                    'code' => 409,
+                    'message' => 'Конфликт уникальных данных.',
+                    'details' => [],
+                ],
+            ], 409));
+
+            return;
+        }
+
         $status = $exception instanceof HttpExceptionInterface ? $exception->getStatusCode() : 500;
         $details = $exception instanceof ApiException ? $exception->getDetails() : [];
 
