@@ -41,7 +41,7 @@ final class RecurringShiftCrudController extends AbstractCrudController
             ->setDefaultSort(['createdAt' => 'DESC']);
     }
 
-    public function configureFields(string $pageName): iterable
+    public function configureFields(string $_pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
         yield AssociationField::new('shiftType', 'Тип смены')
@@ -75,7 +75,7 @@ final class RecurringShiftCrudController extends AbstractCrudController
             ->add(BooleanFilter::new('isActive', 'Активна'));
     }
 
-    public function createEntity(string $entityFqcn): RecurringShift
+    public function createEntity(string $_entityFqcn): RecurringShift
     {
         $shiftType = $this->shiftTypeRepository->findOneBy(['isActive' => true]);
         if (!$shiftType instanceof ShiftType) {
@@ -91,3 +91,4 @@ final class RecurringShiftCrudController extends AbstractCrudController
         );
     }
 }
+

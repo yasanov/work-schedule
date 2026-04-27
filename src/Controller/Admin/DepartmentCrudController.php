@@ -29,7 +29,7 @@ final class DepartmentCrudController extends AbstractCrudController
             ->setDefaultSort(['name' => 'ASC']);
     }
 
-    public function configureFields(string $pageName): iterable
+    public function configureFields(string $_pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
         yield TextField::new('name', 'Название');
@@ -45,8 +45,9 @@ final class DepartmentCrudController extends AbstractCrudController
             ->add(BooleanFilter::new('isActive', 'Активен'));
     }
 
-    public function createEntity(string $entityFqcn): Department
+    public function createEntity(string $_entityFqcn): Department
     {
         return new Department('Новый отдел');
     }
 }
+

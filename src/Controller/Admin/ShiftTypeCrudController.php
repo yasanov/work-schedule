@@ -32,7 +32,7 @@ final class ShiftTypeCrudController extends AbstractCrudController
             ->setDefaultSort(['name' => 'ASC']);
     }
 
-    public function configureFields(string $pageName): iterable
+    public function configureFields(string $_pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
         yield TextField::new('name', 'Название');
@@ -51,8 +51,9 @@ final class ShiftTypeCrudController extends AbstractCrudController
             ->add(BooleanFilter::new('isActive', 'Активен'));
     }
 
-    public function createEntity(string $entityFqcn): ShiftType
+    public function createEntity(string $_entityFqcn): ShiftType
     {
         return new ShiftType('Новый тип смены', 480);
     }
 }
+

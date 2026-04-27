@@ -38,7 +38,7 @@ final class ShiftCrudController extends AbstractCrudController
             ->setDefaultSort(['startAt' => 'DESC']);
     }
 
-    public function configureFields(string $pageName): iterable
+    public function configureFields(string $_pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
         yield AssociationField::new('shiftType', 'Тип смены')
@@ -69,7 +69,7 @@ final class ShiftCrudController extends AbstractCrudController
             ->add(BooleanFilter::new('isActive', 'Активна'));
     }
 
-    public function createEntity(string $entityFqcn): Shift
+    public function createEntity(string $_entityFqcn): Shift
     {
         $shiftType = $this->shiftTypeRepository->findOneBy(['isActive' => true]);
         if (!$shiftType instanceof ShiftType) {
@@ -81,3 +81,4 @@ final class ShiftCrudController extends AbstractCrudController
         return new Shift($shiftType, $start, $start->modify('+8 hours'));
     }
 }
+

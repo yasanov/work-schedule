@@ -29,7 +29,7 @@ final class ProfessionCrudController extends AbstractCrudController
             ->setDefaultSort(['name' => 'ASC']);
     }
 
-    public function configureFields(string $pageName): iterable
+    public function configureFields(string $_pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
         yield TextField::new('name', 'Название');
@@ -45,8 +45,9 @@ final class ProfessionCrudController extends AbstractCrudController
             ->add(BooleanFilter::new('isActive', 'Активна'));
     }
 
-    public function createEntity(string $entityFqcn): Profession
+    public function createEntity(string $_entityFqcn): Profession
     {
         return new Profession('Новая профессия');
     }
 }
+

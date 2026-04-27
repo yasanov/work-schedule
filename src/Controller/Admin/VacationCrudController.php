@@ -34,7 +34,7 @@ final class VacationCrudController extends AbstractCrudController
             ->setDefaultSort(['startDate' => 'DESC']);
     }
 
-    public function configureFields(string $pageName): iterable
+    public function configureFields(string $_pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
         yield AssociationField::new('users', 'Пользователи')
@@ -60,10 +60,11 @@ final class VacationCrudController extends AbstractCrudController
             ->add(BooleanFilter::new('isActive', 'Активен'));
     }
 
-    public function createEntity(string $entityFqcn): Vacation
+    public function createEntity(string $_entityFqcn): Vacation
     {
         $start = new \DateTimeImmutable('today');
 
         return new Vacation($start, $start);
     }
 }
+

@@ -50,7 +50,7 @@ final class UserCrudController extends AbstractCrudController
             ->setDefaultSort(['fullName' => 'ASC']);
     }
 
-    public function configureFields(string $pageName): iterable
+    public function configureFields(string $_pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
         yield EmailField::new('email', 'Email');
@@ -91,7 +91,7 @@ final class UserCrudController extends AbstractCrudController
             ->add(BooleanFilter::new('isActive', 'Активен'));
     }
 
-    public function createEntity(string $entityFqcn): User
+    public function createEntity(string $_entityFqcn): User
     {
         $profession = $this->professionRepository->findOneBy(['isActive' => true]);
         $department = $this->departmentRepository->findOneBy(['isActive' => true]);
@@ -119,3 +119,4 @@ final class UserCrudController extends AbstractCrudController
         parent::persistEntity($entityManager, $entityInstance);
     }
 }
+
