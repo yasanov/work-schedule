@@ -4,6 +4,7 @@ namespace App\Service;
 
 use App\Entity\RecurringShift;
 use App\Entity\Shift;
+use App\Entity\ShiftType;
 use App\Entity\User;
 use App\Entity\Vacation;
 use DateInterval;
@@ -28,28 +29,26 @@ final class ScheduleService
         $vacationIntervalsByUser = $this->buildVacationIntervalsByUser($dateFrom, $dateTo, $filters);
 
         foreach ($this->findSingleShifts($dateFrom, $dateTo, $filters) as $shift) {
-            $vacationOverlaps = $this->findVacationOverlapsForShift(
+            $availableUsers = $this->filterUsersWithoutVacationOverlap(
                 $shift->getStartAt(),
                 $shift->getEndAt(),
                 $shift->getUsers()->toArray(),
                 $vacationIntervalsByUser,
             );
-            if ([] !== $vacationOverlaps) {
-                // Vacation takes priority over shift for intersected users.
+            if ([] === $availableUsers) {
                 continue;
             }
 
-            $items[] = [
-                'id' => $shift->getId()->toRfc4122(),
-                'type' => 'shift',
-                'sourceType' => 'single',
-                'sourceId' => $shift->getId()->toRfc4122(),
-                'startAt' => $shift->getStartAt()->format(DATE_ATOM),
-                'endAt' => $shift->getEndAt()->format(DATE_ATOM),
-                'comment' => $shift->getComment(),
-                'shiftType' => $this->apiViewService->shiftType($shift->getShiftType()),
-                'users' => array_map($this->apiViewService->publicUser(...), $shift->getUsers()->toArray()),
-            ];
+            $items[] = $this->mapShiftItem(
+                $shift->getId()->toRfc4122(),
+                'single',
+                $shift->getId()->toRfc4122(),
+                $shift->getStartAt(),
+                $shift->getEndAt(),
+                $shift->getComment(),
+                $shift->getShiftType(),
+                $availableUsers,
+            );
         }
 
         foreach ($this->findRecurringShifts($filters) as $recurringShift) {
@@ -145,21 +144,26 @@ final class ScheduleService
             if (isset($exDates[$occurrenceKey])) {
                 continue;
             }
-            if ([] !== $this->findVacationOverlapsForShift($utcStart, $utcEnd, $recurringShift->getUsers()->toArray(), $vacationIntervalsByUser)) {
+            $availableUsers = $this->filterUsersWithoutVacationOverlap(
+                $utcStart,
+                $utcEnd,
+                $recurringShift->getUsers()->toArray(),
+                $vacationIntervalsByUser,
+            );
+            if ([] === $availableUsers) {
                 continue;
             }
 
-            $items[] = [
-                'id' => sprintf('%s:%s', $recurringShift->getId()->toRfc4122(), $utcStart->format('YmdHis')),
-                'type' => 'shift',
-                'sourceType' => 'recurring',
-                'sourceId' => $recurringShift->getId()->toRfc4122(),
-                'startAt' => $utcStart->format(DATE_ATOM),
-                'endAt' => $utcEnd->format(DATE_ATOM),
-                'comment' => $recurringShift->getComment(),
-                'shiftType' => $this->apiViewService->shiftType($recurringShift->getShiftType()),
-                'users' => array_map($this->apiViewService->publicUser(...), $recurringShift->getUsers()->toArray()),
-            ];
+            $items[] = $this->mapShiftItem(
+                sprintf('%s:%s', $recurringShift->getId()->toRfc4122(), $utcStart->format('YmdHis')),
+                'recurring',
+                $recurringShift->getId()->toRfc4122(),
+                $utcStart,
+                $utcEnd,
+                $recurringShift->getComment(),
+                $recurringShift->getShiftType(),
+                $availableUsers,
+            );
         }
 
         return $items;
@@ -209,7 +213,11 @@ final class ScheduleService
         $endOrdinal = (int) $dateTo->format('md');
 
         foreach ($users as $user) {
-            if (!$user instanceof User || null === $user->getBirthday()) {
+            if (
+                !$user instanceof User
+                || null === $user->getBirthday()
+                || in_array('ROLE_ADMIN', $user->getRoles(), true)
+            ) {
                 continue;
             }
 
@@ -258,6 +266,32 @@ final class ScheduleService
         ];
     }
 
+    /**
+     * @param list<User> $users
+     */
+    private function mapShiftItem(
+        string $id,
+        string $sourceType,
+        string $sourceId,
+        DateTimeImmutable $startAt,
+        DateTimeImmutable $endAt,
+        ?string $comment,
+        ShiftType $shiftType,
+        array $users,
+    ): array {
+        return [
+            'id' => $id,
+            'type' => 'shift',
+            'sourceType' => $sourceType,
+            'sourceId' => $sourceId,
+            'startAt' => $startAt->format(DATE_ATOM),
+            'endAt' => $endAt->format(DATE_ATOM),
+            'comment' => $comment,
+            'shiftType' => $this->apiViewService->shiftType($shiftType),
+            'users' => array_map($this->apiViewService->publicUser(...), $users),
+        ];
+    }
+
     /** @return array<string, list<array{startAt: DateTimeImmutable, endAt: DateTimeImmutable}>> */
     private function buildVacationIntervalsByUser(DateTimeImmutable $dateFrom, DateTimeImmutable $dateTo, array $filters): array
     {
@@ -290,23 +324,28 @@ final class ScheduleService
      * @param list<User> $users
      * @param array<string, list<array{startAt: DateTimeImmutable, endAt: DateTimeImmutable}>> $vacationIntervalsByUser
      *
-     * @return list<string>
+     * @return list<User>
      */
-    private function findVacationOverlapsForShift(DateTimeImmutable $startAt, DateTimeImmutable $endAt, array $users, array $vacationIntervalsByUser): array
+    private function filterUsersWithoutVacationOverlap(DateTimeImmutable $startAt, DateTimeImmutable $endAt, array $users, array $vacationIntervalsByUser): array
     {
-        $overlaps = [];
+        $availableUsers = [];
         foreach ($users as $user) {
             $userId = $user->getId()->toRfc4122();
             $intervals = $vacationIntervalsByUser[$userId] ?? [];
+            $hasOverlap = false;
             foreach ($intervals as $interval) {
                 if ($startAt <= $interval['endAt'] && $endAt >= $interval['startAt']) {
-                    $overlaps[] = $userId;
+                    $hasOverlap = true;
                     break;
                 }
             }
+
+            if (!$hasOverlap) {
+                $availableUsers[] = $user;
+            }
         }
 
-        return $overlaps;
+        return $availableUsers;
     }
 
     private function resolveBirthdayDateInRange(DateTimeInterface $birthday, DateTimeImmutable $dateFrom, DateTimeImmutable $dateTo): ?DateTimeImmutable
