@@ -2,6 +2,9 @@
 
 namespace App\Service;
 
+use App\Dto\DirectoryBirthdaysQueryDto;
+use App\Dto\DirectoryUsersQueryDto;
+use App\Dto\DirectoryVacationsQueryDto;
 use App\Entity\User;
 use App\Repository\DepartmentRepository;
 use App\Repository\ProfessionRepository;
@@ -23,31 +26,21 @@ final class DirectoryReadService
     ) {
     }
 
-    public function users(array $query): array
+    public function users(DirectoryUsersQueryDto $query): array
     {
-        [$page, $perPage] = $this->apiInput->pagination($query);
-        [$sort, $direction] = $this->apiInput->sort($query, ['fullName', 'birthday'], 'fullName');
+        $qb = $this->userRepository->createActiveWithRelationsQb('u');
 
-        $qb = $this->userRepository->createQueryBuilder('u')
-            ->select('u', 'p', 'd')
-            ->join('u.profession', 'p')
-            ->join('u.department', 'd')
-            ->where('u.isActive = true')
-            ->andWhere('p.isActive = true')
-            ->andWhere('d.isActive = true');
-
-        if (isset($query['professionId']) && '' !== (string) $query['professionId']) {
-            $qb->andWhere('p.id = :professionId')->setParameter('professionId', $query['professionId']);
+        if (null !== $query->professionId) {
+            $qb->andWhere('p.id = :professionId')->setParameter('professionId', $query->professionId);
         }
 
-        if (isset($query['departmentId']) && '' !== (string) $query['departmentId']) {
-            $qb->andWhere('d.id = :departmentId')->setParameter('departmentId', $query['departmentId']);
+        if (null !== $query->departmentId) {
+            $qb->andWhere('d.id = :departmentId')->setParameter('departmentId', $query->departmentId);
         }
 
-        $search = trim((string) ($query['search'] ?? ''));
-        if ('' !== $search) {
+        if (null !== $query->search) {
             $qb->andWhere('LOWER(u.fullName) LIKE :search OR LOWER(u.email) LIKE :search')
-                ->setParameter('search', '%'.mb_strtolower($search).'%');
+                ->setParameter('search', '%'.mb_strtolower($query->search).'%');
         }
 
         $users = array_values(array_filter(
@@ -55,44 +48,35 @@ final class DirectoryReadService
             static fn (User $user): bool => !in_array('ROLE_ADMIN', $user->getRoles(), true),
         ));
 
-        usort($users, function (User $left, User $right) use ($sort, $direction): int {
-            $leftValue = 'birthday' === $sort ? $left->getBirthday()?->format('Y-m-d') ?? '' : $left->getFullName();
-            $rightValue = 'birthday' === $sort ? $right->getBirthday()?->format('Y-m-d') ?? '' : $right->getFullName();
+        usort($users, function (User $left, User $right) use ($query): int {
+            $leftValue = 'birthday' === $query->sort ? $left->getBirthday()?->format('Y-m-d') ?? '' : $left->getFullName();
+            $rightValue = 'birthday' === $query->sort ? $right->getBirthday()?->format('Y-m-d') ?? '' : $right->getFullName();
 
-            return 'desc' === $direction ? strcmp($rightValue, $leftValue) : strcmp($leftValue, $rightValue);
+            return 'desc' === $query->direction ? strcmp($rightValue, $leftValue) : strcmp($leftValue, $rightValue);
         });
 
-        return $this->apiInput->paginate(array_map($this->apiView->publicUser(...), $users), $page, $perPage);
+        return $this->apiInput->paginate(array_map($this->apiView->publicUser(...), $users), $query->page, $query->perPage);
     }
 
-    public function birthdays(array $query): array
+    public function birthdays(DirectoryBirthdaysQueryDto $query): array
     {
-        [$page, $perPage] = $this->apiInput->pagination($query);
-        [$sort, $direction] = $this->apiInput->sort($query, ['birthday', 'fullName'], 'birthday');
-
-        $qb = $this->userRepository->createQueryBuilder('u')
-            ->select('u', 'p', 'd')
-            ->join('u.profession', 'p')
-            ->join('u.department', 'd')
-            ->where('u.isActive = true')
-            ->andWhere('p.isActive = true')
-            ->andWhere('d.isActive = true')
+        $qb = $this->userRepository->createActiveWithRelationsQb('u')
             ->andWhere('u.birthday IS NOT NULL');
 
-        if (isset($query['userId']) && '' !== (string) $query['userId']) {
-            $qb->andWhere('u.id = :userId')->setParameter('userId', $query['userId']);
+        if (null !== $query->userId) {
+            $qb->andWhere('u.id = :userId')->setParameter('userId', $query->userId);
         }
 
-        if (isset($query['professionId']) && '' !== (string) $query['professionId']) {
-            $qb->andWhere('p.id = :professionId')->setParameter('professionId', $query['professionId']);
+        if (null !== $query->professionId) {
+            $qb->andWhere('p.id = :professionId')->setParameter('professionId', $query->professionId);
         }
 
-        if (isset($query['departmentId']) && '' !== (string) $query['departmentId']) {
-            $qb->andWhere('d.id = :departmentId')->setParameter('departmentId', $query['departmentId']);
+        if (null !== $query->departmentId) {
+            $qb->andWhere('d.id = :departmentId')->setParameter('departmentId', $query->departmentId);
         }
 
-        $dateFrom = $this->apiInput->optionalDate($query['dateFrom'] ?? null, 'dateFrom');
-        $dateTo = $this->apiInput->optionalDate($query['dateTo'] ?? null, 'dateTo');
+        $dateFrom = null !== $query->dateFrom ? $this->apiInput->optionalDate($query->dateFrom, 'dateFrom') : null;
+        $dateTo = null !== $query->dateTo ? $this->apiInput->optionalDate($query->dateTo, 'dateTo') : null;
 
         $users = array_values(array_filter(
             $qb->getQuery()->getResult(),
@@ -107,11 +91,11 @@ final class DirectoryReadService
             }));
         }
 
-        usort($users, function (User $left, User $right) use ($sort, $direction): int {
-            $leftValue = 'fullName' === $sort ? $left->getFullName() : $left->getBirthday()?->format('Y-m-d') ?? '';
-            $rightValue = 'fullName' === $sort ? $right->getFullName() : $right->getBirthday()?->format('Y-m-d') ?? '';
+        usort($users, function (User $left, User $right) use ($query): int {
+            $leftValue = 'fullName' === $query->sort ? $left->getFullName() : $left->getBirthday()?->format('Y-m-d') ?? '';
+            $rightValue = 'fullName' === $query->sort ? $right->getFullName() : $right->getBirthday()?->format('Y-m-d') ?? '';
 
-            return 'desc' === $direction ? strcmp($rightValue, $leftValue) : strcmp($leftValue, $rightValue);
+            return 'desc' === $query->direction ? strcmp($rightValue, $leftValue) : strcmp($leftValue, $rightValue);
         });
 
         $items = array_map(static fn (array $user): array => [
@@ -119,38 +103,27 @@ final class DirectoryReadService
             'birthday' => $user['birthday'],
         ], array_map($this->apiView->publicUser(...), $users));
 
-        return $this->apiInput->paginate($items, $page, $perPage);
+        return $this->apiInput->paginate($items, $query->page, $query->perPage);
     }
 
-    public function vacations(array $query): array
+    public function vacations(DirectoryVacationsQueryDto $query): array
     {
-        [$page, $perPage] = $this->apiInput->pagination($query);
-        [$sort, $direction] = $this->apiInput->sort($query, ['startDate', 'endDate'], 'startDate');
+        $qb = $this->vacationRepository->createActiveWithRelationsQb('v');
 
-        $qb = $this->vacationRepository->createQueryBuilder('v')
-            ->select('v')
-            ->join('v.users', 'u')
-            ->join('u.profession', 'p')
-            ->join('u.department', 'd')
-            ->where('v.isActive = true')
-            ->andWhere('u.isActive = true')
-            ->andWhere('p.isActive = true')
-            ->andWhere('d.isActive = true');
-
-        if (isset($query['userId']) && '' !== (string) $query['userId']) {
-            $qb->andWhere('u.id = :userId')->setParameter('userId', $query['userId']);
+        if (null !== $query->userId) {
+            $qb->andWhere('u.id = :userId')->setParameter('userId', $query->userId);
         }
 
-        if (isset($query['professionId']) && '' !== (string) $query['professionId']) {
-            $qb->andWhere('p.id = :professionId')->setParameter('professionId', $query['professionId']);
+        if (null !== $query->professionId) {
+            $qb->andWhere('p.id = :professionId')->setParameter('professionId', $query->professionId);
         }
 
-        if (isset($query['departmentId']) && '' !== (string) $query['departmentId']) {
-            $qb->andWhere('d.id = :departmentId')->setParameter('departmentId', $query['departmentId']);
+        if (null !== $query->departmentId) {
+            $qb->andWhere('d.id = :departmentId')->setParameter('departmentId', $query->departmentId);
         }
 
-        $dateFrom = $this->apiInput->optionalDate($query['dateFrom'] ?? null, 'dateFrom');
-        $dateTo = $this->apiInput->optionalDate($query['dateTo'] ?? null, 'dateTo');
+        $dateFrom = null !== $query->dateFrom ? $this->apiInput->optionalDate($query->dateFrom, 'dateFrom') : null;
+        $dateTo = null !== $query->dateTo ? $this->apiInput->optionalDate($query->dateTo, 'dateTo') : null;
 
         if ($dateFrom) {
             $qb->andWhere('v.endDate >= :dateFrom')->setParameter('dateFrom', $dateFrom);
@@ -161,20 +134,20 @@ final class DirectoryReadService
         }
 
         $items = array_map($this->apiView->vacation(...), $qb->getQuery()->getResult());
-        usort($items, static function (array $left, array $right) use ($sort, $direction): int {
-            $comparison = strcmp($left[$sort], $right[$sort]);
+        usort($items, static function (array $left, array $right) use ($query): int {
+            $comparison = strcmp($left[$query->sort], $right[$query->sort]);
 
-            return 'desc' === $direction ? -$comparison : $comparison;
+            return 'desc' === $query->direction ? -$comparison : $comparison;
         });
 
-        return $this->apiInput->paginate($items, $page, $perPage);
+        return $this->apiInput->paginate($items, $query->page, $query->perPage);
     }
 
     public function shiftTypes(): array
     {
         return array_map(
             $this->apiView->shiftType(...),
-            $this->shiftTypeRepository->findBy(['isActive' => true], ['name' => 'ASC']),
+            $this->shiftTypeRepository->findActiveOrderedByName(),
         );
     }
 
@@ -182,7 +155,7 @@ final class DirectoryReadService
     {
         return array_map(
             $this->apiView->department(...),
-            $this->departmentRepository->findBy(['isActive' => true], ['name' => 'ASC']),
+            $this->departmentRepository->findActiveOrderedByName(),
         );
     }
 
@@ -190,7 +163,8 @@ final class DirectoryReadService
     {
         return array_map(
             $this->apiView->profession(...),
-            $this->professionRepository->findBy(['isActive' => true], ['name' => 'ASC']),
+            $this->professionRepository->findActiveOrderedByName(),
         );
     }
 }
+
