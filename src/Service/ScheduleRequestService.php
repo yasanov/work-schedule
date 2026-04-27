@@ -3,49 +3,61 @@
 namespace App\Service;
 
 use App\Api\ApiException;
+use App\Dto\ScheduleQueryDto;
 use DateTimeImmutable;
+use Symfony\Component\Validator\ConstraintViolationInterface;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 final class ScheduleRequestService
 {
-    public function __construct(private readonly ApiInputService $apiInput)
+    public function __construct(
+        private readonly ApiInputService $apiInput,
+        private readonly ValidatorInterface $validator,
+    ) {
+    }
+
+    public function fromQuery(array $query): ScheduleQueryDto
     {
+        $dto = new ScheduleQueryDto();
+        $dto->dateFrom = is_string($query['dateFrom'] ?? null) ? $query['dateFrom'] : '';
+        $dto->dateTo = is_string($query['dateTo'] ?? null) ? $query['dateTo'] : '';
+        $dto->userId = $this->nullableString($query['userId'] ?? null);
+        $dto->professionId = $this->nullableString($query['professionId'] ?? null);
+        $dto->departmentId = $this->nullableString($query['departmentId'] ?? null);
+        $dto->shiftTypeId = $this->nullableString($query['shiftTypeId'] ?? null);
+
+        [$dto->page, $dto->perPage] = $this->apiInput->pagination($query);
+        [$dto->sort, $dto->direction] = $this->apiInput->sort($query, ['startAt', 'endAt'], 'startAt');
+
+        $errors = $this->validator->validate($dto);
+        if (count($errors) > 0) {
+            $details = [];
+            foreach ($errors as $error) {
+                if (!$error instanceof ConstraintViolationInterface) {
+                    continue;
+                }
+                $details[] = [
+                    'field' => (string) $error->getPropertyPath(),
+                    'message' => (string) $error->getMessage(),
+                ];
+            }
+
+            throw new ApiException(400, 'Некорректные query-параметры.', $details);
+        }
+
+        return $dto;
     }
 
     /** @return array{DateTimeImmutable, DateTimeImmutable} */
-    public function dateRange(array $query): array
+    public function dateRange(ScheduleQueryDto $query): array
     {
-        $dateFromRaw = $query['dateFrom'] ?? null;
-        $dateToRaw = $query['dateTo'] ?? null;
-        if (!is_string($dateFromRaw) || !is_string($dateToRaw) || '' === trim($dateFromRaw) || '' === trim($dateToRaw)) {
-            throw new ApiException(400, 'РџР°СЂР°РјРµС‚СЂС‹ "dateFrom" Рё "dateTo" РѕР±СЏР·Р°С‚РµР»СЊРЅС‹.');
-        }
-
-        $dateFrom = $this->apiInput->requiredDate($dateFromRaw, 'dateFrom');
-        $dateTo = $this->apiInput->requiredDate($dateToRaw, 'dateTo')->setTime(23, 59, 59);
+        $dateFrom = $this->apiInput->requiredDate($query->dateFrom, 'dateFrom');
+        $dateTo = $this->apiInput->requiredDate($query->dateTo, 'dateTo')->setTime(23, 59, 59);
         if ($dateFrom > $dateTo) {
-            throw new ApiException(400, '"dateFrom" РЅРµ РјРѕР¶РµС‚ Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ "dateTo".');
+            throw new ApiException(400, '"dateFrom" не может быть больше "dateTo".');
         }
 
         return [$dateFrom, $dateTo];
-    }
-
-    public function filters(array $query): array
-    {
-        return array_filter([
-            'userId' => $query['userId'] ?? null,
-            'professionId' => $query['professionId'] ?? null,
-            'departmentId' => $query['departmentId'] ?? null,
-            'shiftTypeId' => $query['shiftTypeId'] ?? null,
-        ]);
-    }
-
-    /** @return array{int, int, string, string} */
-    public function pagingAndSort(array $query): array
-    {
-        [$page, $perPage] = $this->apiInput->pagination($query);
-        [$sort, $direction] = $this->apiInput->sort($query, ['startAt', 'endAt'], 'startAt');
-
-        return [$page, $perPage, $sort, $direction];
     }
 
     public function toCsv(array $items): string
@@ -67,4 +79,16 @@ final class ScheduleRequestService
 
         return implode("\n", $rows);
     }
+
+    private function nullableString(mixed $value): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        return '' === $value ? null : $value;
+    }
 }
+

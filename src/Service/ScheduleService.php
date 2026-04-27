@@ -3,32 +3,31 @@
 namespace App\Service;
 
 use App\Entity\RecurringShift;
-use App\Entity\Shift;
-use App\Entity\ShiftType;
 use App\Entity\User;
-use App\Entity\Vacation;
+use App\Repository\ScheduleReadRepository;
+use App\Repository\VacationRepository;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
-use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\QueryBuilder;
 use RRule\RRule;
 
 final class ScheduleService
 {
     public function __construct(
-        private readonly EntityManagerInterface $entityManager,
-        private readonly ApiViewService $apiViewService,
+        private readonly ScheduleReadRepository $scheduleReadRepository,
+        private readonly VacationRepository $vacationRepository,
+        private readonly ScheduleItemFactory $scheduleItemFactory,
     ) {
     }
 
     public function getSchedule(DateTimeImmutable $dateFrom, DateTimeImmutable $dateTo, array $filters): array
     {
         $items = [];
-        $vacationIntervalsByUser = $this->buildVacationIntervalsByUser($dateFrom, $dateTo, $filters);
+        $vacations = $this->vacationRepository->findActiveInRange($dateFrom, $dateTo, $filters);
+        $vacationIntervalsByUser = $this->buildVacationIntervalsByUser($vacations);
 
-        foreach ($this->findSingleShifts($dateFrom, $dateTo, $filters) as $shift) {
+        foreach ($this->scheduleReadRepository->findActiveSingleShifts($dateFrom, $dateTo, $filters) as $shift) {
             $availableUsers = $this->filterUsersWithoutVacationOverlap(
                 $shift->getStartAt(),
                 $shift->getEndAt(),
@@ -39,7 +38,7 @@ final class ScheduleService
                 continue;
             }
 
-            $items[] = $this->mapShiftItem(
+            $items[] = $this->scheduleItemFactory->shift(
                 $shift->getId()->toRfc4122(),
                 'single',
                 $shift->getId()->toRfc4122(),
@@ -51,14 +50,14 @@ final class ScheduleService
             );
         }
 
-        foreach ($this->findRecurringShifts($filters) as $recurringShift) {
+        foreach ($this->scheduleReadRepository->findActiveRecurringShifts($filters) as $recurringShift) {
             foreach ($this->expandRecurringShift($recurringShift, $dateFrom, $dateTo, $vacationIntervalsByUser) as $occurrence) {
                 $items[] = $occurrence;
             }
         }
 
-        foreach ($this->findVacations($dateFrom, $dateTo, $filters) as $vacation) {
-            $items[] = $this->mapVacationItem($vacation);
+        foreach ($vacations as $vacation) {
+            $items[] = $this->scheduleItemFactory->vacation($vacation);
         }
 
         foreach ($this->findBirthdays($dateFrom, $dateTo, $filters) as $birthdayItem) {
@@ -68,52 +67,6 @@ final class ScheduleService
         usort($items, static fn (array $left, array $right): int => strcmp($left['startAt'], $right['startAt']));
 
         return $items;
-    }
-
-    /** @return list<Shift> */
-    private function findSingleShifts(DateTimeImmutable $dateFrom, DateTimeImmutable $dateTo, array $filters): array
-    {
-        $qb = $this->entityManager->createQueryBuilder()
-            ->select('s')
-            ->from(Shift::class, 's')
-            ->join('s.shiftType', 'st')
-            ->join('s.users', 'u')
-            ->join('u.profession', 'p')
-            ->join('u.department', 'd')
-            ->where('s.isActive = true')
-            ->andWhere('st.isActive = true')
-            ->andWhere('u.isActive = true')
-            ->andWhere('p.isActive = true')
-            ->andWhere('d.isActive = true')
-            ->andWhere('s.startAt <= :dateTo')
-            ->andWhere('s.endAt >= :dateFrom')
-            ->setParameter('dateFrom', $dateFrom)
-            ->setParameter('dateTo', $dateTo);
-
-        $this->applyUserFilters($qb, $filters, 'u', 'st');
-
-        return $qb->getQuery()->getResult();
-    }
-
-    /** @return list<RecurringShift> */
-    private function findRecurringShifts(array $filters): array
-    {
-        $qb = $this->entityManager->createQueryBuilder()
-            ->select('rs')
-            ->from(RecurringShift::class, 'rs')
-            ->join('rs.shiftType', 'st')
-            ->join('rs.users', 'u')
-            ->join('u.profession', 'p')
-            ->join('u.department', 'd')
-            ->where('rs.isActive = true')
-            ->andWhere('st.isActive = true')
-            ->andWhere('u.isActive = true')
-            ->andWhere('p.isActive = true')
-            ->andWhere('d.isActive = true');
-
-        $this->applyUserFilters($qb, $filters, 'u', 'st');
-
-        return $qb->getQuery()->getResult();
     }
 
     /** @return list<array<string, mixed>> */
@@ -154,7 +107,7 @@ final class ScheduleService
                 continue;
             }
 
-            $items[] = $this->mapShiftItem(
+            $items[] = $this->scheduleItemFactory->shift(
                 sprintf('%s:%s', $recurringShift->getId()->toRfc4122(), $utcStart->format('YmdHis')),
                 'recurring',
                 $recurringShift->getId()->toRfc4122(),
@@ -169,45 +122,10 @@ final class ScheduleService
         return $items;
     }
 
-    /** @return list<Vacation> */
-    private function findVacations(DateTimeImmutable $dateFrom, DateTimeImmutable $dateTo, array $filters): array
-    {
-        $qb = $this->entityManager->createQueryBuilder()
-            ->select('v')
-            ->from(Vacation::class, 'v')
-            ->join('v.users', 'u')
-            ->join('u.profession', 'p')
-            ->join('u.department', 'd')
-            ->where('v.isActive = true')
-            ->andWhere('u.isActive = true')
-            ->andWhere('p.isActive = true')
-            ->andWhere('d.isActive = true')
-            ->andWhere('v.startDate <= :dateTo')
-            ->andWhere('v.endDate >= :dateFrom')
-            ->setParameter('dateFrom', $dateFrom->setTime(0, 0, 0))
-            ->setParameter('dateTo', $dateTo->setTime(23, 59, 59));
-
-        $this->applyUserFilters($qb, $filters, 'u', '');
-
-        return $qb->getQuery()->getResult();
-    }
-
     /** @return list<array<string, mixed>> */
     private function findBirthdays(DateTimeImmutable $dateFrom, DateTimeImmutable $dateTo, array $filters): array
     {
-        $qb = $this->entityManager->createQueryBuilder()
-            ->select('u')
-            ->from(User::class, 'u')
-            ->join('u.profession', 'p')
-            ->join('u.department', 'd')
-            ->where('u.isActive = true')
-            ->andWhere('p.isActive = true')
-            ->andWhere('d.isActive = true')
-            ->andWhere('u.birthday IS NOT NULL');
-
-        $this->applyUserFilters($qb, $filters, 'u', '');
-
-        $users = $qb->getQuery()->getResult();
+        $users = $this->scheduleReadRepository->findActiveBirthdayUsers($filters);
         $items = [];
         $startOrdinal = (int) $dateFrom->format('md');
         $endOrdinal = (int) $dateTo->format('md');
@@ -234,70 +152,18 @@ final class ScheduleService
                 continue;
             }
 
-            $items[] = [
-                'id' => sprintf('birthday:%s:%s', $user->getId()->toRfc4122(), $birthdayDate->format('Ymd')),
-                'type' => 'birthday',
-                'sourceType' => 'birthday',
-                'sourceId' => $user->getId()->toRfc4122(),
-                'startAt' => $birthdayDate->setTime(0, 0, 0)->format(DATE_ATOM),
-                'endAt' => $birthdayDate->setTime(23, 59, 59)->format(DATE_ATOM),
-                'comment' => 'День рождения сотрудника',
-                'shiftType' => null,
-                'users' => [$this->apiViewService->publicUser($user)],
-            ];
+            $items[] = $this->scheduleItemFactory->birthday($user, $birthdayDate);
         }
 
         return $items;
     }
 
-    private function mapVacationItem(Vacation $vacation): array
-    {
-        return [
-            'id' => $vacation->getId()->toRfc4122(),
-            'type' => 'vacation',
-            'sourceType' => 'vacation',
-            'sourceId' => $vacation->getId()->toRfc4122(),
-            'startAt' => $vacation->getStartDate()->setTime(0, 0, 0)->format(DATE_ATOM),
-            'endAt' => $vacation->getEndDate()->setTime(23, 59, 59)->format(DATE_ATOM),
-            'comment' => $vacation->getComment(),
-            'shiftType' => null,
-            'users' => array_map($this->apiViewService->publicUser(...), $vacation->getUsers()->toArray()),
-            'exDates' => $vacation->getExDates(),
-        ];
-    }
-
-    /**
-     * @param list<User> $users
-     */
-    private function mapShiftItem(
-        string $id,
-        string $sourceType,
-        string $sourceId,
-        DateTimeImmutable $startAt,
-        DateTimeImmutable $endAt,
-        ?string $comment,
-        ShiftType $shiftType,
-        array $users,
-    ): array {
-        return [
-            'id' => $id,
-            'type' => 'shift',
-            'sourceType' => $sourceType,
-            'sourceId' => $sourceId,
-            'startAt' => $startAt->format(DATE_ATOM),
-            'endAt' => $endAt->format(DATE_ATOM),
-            'comment' => $comment,
-            'shiftType' => $this->apiViewService->shiftType($shiftType),
-            'users' => array_map($this->apiViewService->publicUser(...), $users),
-        ];
-    }
-
-    /** @return array<string, list<array{startAt: DateTimeImmutable, endAt: DateTimeImmutable}>> */
-    private function buildVacationIntervalsByUser(DateTimeImmutable $dateFrom, DateTimeImmutable $dateTo, array $filters): array
+    /** @param list<\App\Entity\Vacation> $vacations */
+    private function buildVacationIntervalsByUser(array $vacations): array
     {
         $intervals = [];
 
-        foreach ($this->findVacations($dateFrom, $dateTo, $filters) as $vacation) {
+        foreach ($vacations as $vacation) {
             $excludedDates = array_flip($vacation->getExDates());
             foreach ($vacation->getUsers() as $user) {
                 $key = $user->getId()->toRfc4122();
@@ -377,23 +243,5 @@ final class ScheduleService
 
         return $startTime->diff($endTime);
     }
-
-    private function applyUserFilters(QueryBuilder $qb, array $filters, string $userAlias, string $shiftTypeAlias): void
-    {
-        if (isset($filters['userId'])) {
-            $qb->andWhere(sprintf('%s.id = :userId', $userAlias))->setParameter('userId', $filters['userId']);
-        }
-
-        if (isset($filters['professionId'])) {
-            $qb->andWhere('p.id = :professionId')->setParameter('professionId', $filters['professionId']);
-        }
-
-        if (isset($filters['departmentId'])) {
-            $qb->andWhere('d.id = :departmentId')->setParameter('departmentId', $filters['departmentId']);
-        }
-
-        if ('' !== $shiftTypeAlias && isset($filters['shiftTypeId'])) {
-            $qb->andWhere(sprintf('%s.id = :shiftTypeId', $shiftTypeAlias))->setParameter('shiftTypeId', $filters['shiftTypeId']);
-        }
-    }
 }
+
