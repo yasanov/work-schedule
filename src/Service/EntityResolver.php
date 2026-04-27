@@ -29,13 +29,18 @@ final class EntityResolver
             throw new ApiException(400, 'Нужно передать хотя бы одного пользователя.');
         }
 
+        $loadedUsers = $this->entityManager->getRepository(User::class)->findBy(['id' => array_values(array_unique($userIds))]);
+        $usersById = [];
+        foreach ($loadedUsers as $user) {
+            $usersById[$user->getId()->toRfc4122()] = $user;
+        }
+
         $users = [];
         foreach ($userIds as $userId) {
-            $user = $this->entityManager->getRepository(User::class)->find($userId);
-            if (!$user instanceof User) {
+            $user = $usersById[$userId] ?? null;
+            if (null === $user) {
                 throw new ApiException(404, sprintf('Пользователь "%s" не найден.', $userId));
             }
-
             $users[] = $user;
         }
 
