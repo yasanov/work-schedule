@@ -2,10 +2,14 @@
 
 namespace App\Controller\Api\Admin;
 
+use App\Controller\Api\BaseApiController;
 use App\Entity\Department;
 use App\Entity\Profession;
 use App\Entity\ShiftType;
 use App\Entity\User;
+use App\Repository\DepartmentRepository;
+use App\Repository\ProfessionRepository;
+use App\Repository\ShiftTypeRepository;
 use App\Service\ApiViewService;
 use App\Service\AuditLogger;
 use App\Service\EntityResolver;
@@ -14,7 +18,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
-use App\Controller\Api\BaseApiController;
 
 #[Route('/api/admin')]
 final class ReferenceController extends BaseApiController
@@ -25,6 +28,9 @@ final class ReferenceController extends BaseApiController
         private readonly EntityResolver $entityResolver,
         private readonly AuditLogger $auditLogger,
         private readonly ReferenceEntityService $referenceEntityService,
+        private readonly ProfessionRepository $professionRepository,
+        private readonly DepartmentRepository $departmentRepository,
+        private readonly ShiftTypeRepository $shiftTypeRepository,
     ) {
     }
 
@@ -33,7 +39,7 @@ final class ReferenceController extends BaseApiController
     {
         return $this->success(array_map(
             $this->apiView->profession(...),
-            $this->entityManager->getRepository(Profession::class)->findBy(['isActive' => true], ['name' => 'ASC']),
+            $this->professionRepository->findActiveOrderedByName(),
         ));
     }
 
@@ -92,7 +98,7 @@ final class ReferenceController extends BaseApiController
     {
         return $this->success(array_map(
             $this->apiView->department(...),
-            $this->entityManager->getRepository(Department::class)->findBy(['isActive' => true], ['name' => 'ASC']),
+            $this->departmentRepository->findActiveOrderedByName(),
         ));
     }
 
@@ -151,7 +157,7 @@ final class ReferenceController extends BaseApiController
     {
         return $this->success(array_map(
             $this->apiView->shiftType(...),
-            $this->entityManager->getRepository(ShiftType::class)->findBy(['isActive' => true], ['name' => 'ASC']),
+            $this->shiftTypeRepository->findActiveOrderedByName(),
         ));
     }
 
@@ -205,3 +211,4 @@ final class ReferenceController extends BaseApiController
         return $this->empty();
     }
 }
+

@@ -15,4 +15,11 @@ final class ProfessionRepository extends ServiceEntityRepository
     {
         parent::__construct($registry, Profession::class);
     }
+
+    /** @return list<Profession> */
+    public function findActiveOrderedByName(): array
+    {
+        return $this->findBy(['isActive' => true], ['name' => 'ASC']);
+    }
 }
+

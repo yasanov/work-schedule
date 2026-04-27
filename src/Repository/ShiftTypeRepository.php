@@ -15,4 +15,11 @@ final class ShiftTypeRepository extends ServiceEntityRepository
     {
         parent::__construct($registry, ShiftType::class);
     }
+
+    /** @return list<ShiftType> */
+    public function findActiveOrderedByName(): array
+    {
+        return $this->findBy(['isActive' => true], ['name' => 'ASC']);
+    }
 }
+

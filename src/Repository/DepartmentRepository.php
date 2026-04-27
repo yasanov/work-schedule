@@ -15,4 +15,11 @@ final class DepartmentRepository extends ServiceEntityRepository
     {
         parent::__construct($registry, Department::class);
     }
+
+    /** @return list<Department> */
+    public function findActiveOrderedByName(): array
+    {
+        return $this->findBy(['isActive' => true], ['name' => 'ASC']);
+    }
 }
+
