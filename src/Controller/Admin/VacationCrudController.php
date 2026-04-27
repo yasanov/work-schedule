@@ -3,6 +3,7 @@
 namespace App\Controller\Admin;
 
 use App\Entity\Vacation;
+use Doctrine\ORM\EntityRepository;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Filters;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
@@ -36,7 +37,11 @@ final class VacationCrudController extends AbstractCrudController
     public function configureFields(string $pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
-        yield AssociationField::new('users', 'Пользователи')->setFormTypeOption('choice_label', 'fullName');
+        yield AssociationField::new('users', 'Пользователи')
+            ->setFormTypeOption('choice_label', 'fullName')
+            ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => $repository->createQueryBuilder('entity')
+                ->andWhere('entity.isActive = true')
+                ->orderBy('entity.fullName', 'ASC'));
         yield DateField::new('startDate', 'Дата начала');
         yield DateField::new('endDate', 'Дата окончания');
         yield ArrayField::new('exDates', 'Исключения (YYYY-MM-DD)');

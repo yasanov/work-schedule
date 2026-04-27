@@ -7,6 +7,7 @@ use App\Controller\Api\BaseApiController;
 use App\Entity\Department;
 use App\Entity\Profession;
 use App\Entity\User;
+use App\Repository\UserRepository;
 use App\Service\ApiInputService;
 use App\Service\ApiViewService;
 use App\Service\AuditLogger;
@@ -27,6 +28,7 @@ final class UserController extends BaseApiController
         private readonly ApiViewService $apiView,
         private readonly AuditLogger $auditLogger,
         private readonly UserPasswordHasherInterface $passwordHasher,
+        private readonly UserRepository $userRepository,
     ) {
     }
 
@@ -56,8 +58,11 @@ final class UserController extends BaseApiController
         /** @var Department $department */
         $department = $this->entityResolver->get(Department::class, $this->apiInput->requiredString($data['departmentId'] ?? null, 'departmentId'), 'Отдел не найден.');
 
+        $email = $this->apiInput->requiredString($data['email'] ?? null, 'email');
+        $this->assertEmailIsUnique($email);
+
         $user = new User(
-            $this->apiInput->requiredString($data['email'] ?? null, 'email'),
+            $email,
             $this->apiInput->requiredString($data['fullName'] ?? null, 'fullName'),
             $profession,
             $department,
@@ -89,7 +94,9 @@ final class UserController extends BaseApiController
         $data = $this->requestData($request);
 
         if (array_key_exists('email', $data)) {
-            $user->setEmail($this->apiInput->requiredString($data['email'], 'email'));
+            $email = $this->apiInput->requiredString($data['email'], 'email');
+            $this->assertEmailIsUnique($email, $user);
+            $user->setEmail($email);
         }
 
         if (array_key_exists('fullName', $data)) {
@@ -150,5 +157,19 @@ final class UserController extends BaseApiController
         $result = array_values(array_unique(array_filter($roles, static fn (mixed $role): bool => is_string($role) && in_array($role, $allowed, true))));
 
         return [] === $result ? ['ROLE_USER'] : $result;
+    }
+
+    private function assertEmailIsUnique(string $email, ?User $currentUser = null): void
+    {
+        $existingUser = $this->userRepository->findOneByNormalizedEmail($email);
+        if (null === $existingUser) {
+            return;
+        }
+
+        if (null !== $currentUser && $existingUser->getId()->equals($currentUser->getId())) {
+            return;
+        }
+
+        throw new ApiException(409, 'Пользователь с таким email уже существует.');
     }
 }

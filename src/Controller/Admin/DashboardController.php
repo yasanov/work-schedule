@@ -2,13 +2,6 @@
 
 namespace App\Controller\Admin;
 
-use App\Entity\Department;
-use App\Entity\Profession;
-use App\Entity\RecurringShift;
-use App\Entity\Shift;
-use App\Entity\ShiftType;
-use App\Entity\User;
-use App\Entity\Vacation;
 use EasyCorp\Bundle\EasyAdminBundle\Attribute\AdminDashboard;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Action;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Dashboard;
@@ -41,14 +34,14 @@ final class DashboardController extends AbstractDashboardController
     {
         yield MenuItem::linkToDashboard('Главная', 'fa fa-home');
         yield MenuItem::section('Справочники');
-        yield MenuItem::linkToCrud('Пользователи', 'fa fa-users', User::class);
-        yield MenuItem::linkToCrud('Профессии', 'fa fa-briefcase', Profession::class);
-        yield MenuItem::linkToCrud('Отделы', 'fa fa-building', Department::class);
-        yield MenuItem::linkToCrud('Типы смен', 'fa fa-tags', ShiftType::class);
+        yield MenuItem::linkTo(UserCrudController::class, 'Пользователи', 'fa fa-users');
+        yield MenuItem::linkTo(ProfessionCrudController::class, 'Профессии', 'fa fa-briefcase');
+        yield MenuItem::linkTo(DepartmentCrudController::class, 'Отделы', 'fa fa-building');
+        yield MenuItem::linkTo(ShiftTypeCrudController::class, 'Типы смен', 'fa fa-tags');
 
         yield MenuItem::section('Расписание');
-        yield MenuItem::linkToCrud('Смены', 'fa fa-calendar-day', Shift::class);
-        yield MenuItem::linkToCrud('Повторяющиеся смены', 'fa fa-repeat', RecurringShift::class);
-        yield MenuItem::linkToCrud('Отпуска', 'fa fa-umbrella-beach', Vacation::class);
+        yield MenuItem::linkTo(ShiftCrudController::class, 'Смены', 'fa fa-calendar-day');
+        yield MenuItem::linkTo(RecurringShiftCrudController::class, 'Повторяющиеся смены', 'fa fa-repeat');
+        yield MenuItem::linkTo(VacationCrudController::class, 'Отпуска', 'fa fa-umbrella-beach');
     }
 }

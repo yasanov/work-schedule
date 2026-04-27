@@ -13,7 +13,9 @@ use App\Service\ApiInputService;
 use App\Service\ApiViewService;
 use App\Service\AuditLogger;
 use App\Service\EntityResolver;
+use App\Service\ShiftWarningService;
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\Common\Collections\Collection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -31,6 +33,7 @@ final class ScheduleEntityController extends BaseApiController
         private readonly ApiInputService $apiInput,
         private readonly ApiViewService $apiView,
         private readonly AuditLogger $auditLogger,
+        private readonly ShiftWarningService $shiftWarningService,
     ) {
     }
 
@@ -74,7 +77,7 @@ final class ScheduleEntityController extends BaseApiController
         $this->auditLogger->log('created', $shift, $this->getUser() instanceof User ? $this->getUser() : null, null, $this->apiView->shift($shift));
         $this->entityManager->flush();
 
-        return $this->itemWithWarnings($this->apiView->shift($shift), $this->buildShiftWarnings($shift), 201);
+        return $this->itemWithWarnings($this->apiView->shift($shift), $this->shiftWarningService->buildWarnings($shift), 201);
     }
 
     #[Route('/shifts/{id}', name: 'api_admin_shifts_update', methods: ['PUT', 'PATCH'])]
@@ -110,7 +113,7 @@ final class ScheduleEntityController extends BaseApiController
         $this->auditLogger->log('updated', $shift, $this->getUser() instanceof User ? $this->getUser() : null, $before, $this->apiView->shift($shift));
         $this->entityManager->flush();
 
-        return $this->itemWithWarnings($this->apiView->shift($shift), $this->buildShiftWarnings($shift));
+        return $this->itemWithWarnings($this->apiView->shift($shift), $this->shiftWarningService->buildWarnings($shift));
     }
 
     #[Route('/shifts/{id}', name: 'api_admin_shifts_delete', methods: ['DELETE'])]
@@ -157,7 +160,7 @@ final class ScheduleEntityController extends BaseApiController
             $this->parseTime($data['startTime'] ?? null, 'startTime'),
             $this->parseTime($data['endTime'] ?? null, 'endTime'),
             $rrule,
-            $this->apiInput->requiredString($data['timezone'] ?? null, 'timezone'),
+            $this->parseTimezone($data['timezone'] ?? null),
         );
         $entity->setComment($this->apiInput->optionalString($data['comment'] ?? null));
         $entity->setExDates($this->normalizeDateTimes($data['exDates'] ?? []));
@@ -191,7 +194,7 @@ final class ScheduleEntityController extends BaseApiController
             $entity->setEndTime($this->parseTime($data['endTime'], 'endTime'));
         }
         if (array_key_exists('timezone', $data)) {
-            $entity->setTimezone($this->apiInput->requiredString($data['timezone'], 'timezone'));
+            $entity->setTimezone($this->parseTimezone($data['timezone']));
         }
         if (array_key_exists('rrule', $data)) {
             $rrule = $this->apiInput->requiredString($data['rrule'], 'rrule');
@@ -367,6 +370,10 @@ final class ScheduleEntityController extends BaseApiController
 
     private function validateRrule(string $rrule): void
     {
+        if (!str_contains(strtoupper($rrule), 'DTSTART')) {
+            throw new ApiException(400, 'RRULE должен содержать DTSTART.');
+        }
+
         try {
             new RRule($rrule);
         } catch (\Throwable $exception) {
@@ -374,93 +381,17 @@ final class ScheduleEntityController extends BaseApiController
         }
     }
 
-    /** @return list<array{level: string, code: string, message: string, userIds: list<string>}> */
-    private function buildShiftWarnings(Shift $shift): array
+    private function parseTimezone(mixed $value): string
     {
-        $userIds = array_map(static fn (User $user): string => $user->getId()->toRfc4122(), $shift->getUsers()->toArray());
-        if ([] === $userIds) {
-            return [];
+        $timezone = $this->apiInput->requiredString($value, 'timezone');
+
+        try {
+            new DateTimeZone($timezone);
+        } catch (\Throwable $exception) {
+            throw new ApiException(400, 'Поле "timezone" должно быть корректным идентификатором временной зоны.', previous: $exception);
         }
 
-        $qb = $this->entityManager->createQueryBuilder()
-            ->select('v', 'vu')
-            ->from(Vacation::class, 'v')
-            ->join('v.users', 'vu')
-            ->where('v.isActive = true')
-            ->andWhere('vu.id IN (:userIds)')
-            ->andWhere('v.startDate <= :shiftEndDate')
-            ->andWhere('v.endDate >= :shiftStartDate')
-            ->setParameter('userIds', $userIds)
-            ->setParameter('shiftStartDate', $shift->getStartAt()->setTime(0, 0, 0))
-            ->setParameter('shiftEndDate', $shift->getEndAt()->setTime(23, 59, 59));
-
-        $vacationUserIds = [];
-        foreach ($qb->getQuery()->getResult() as $vacation) {
-            if (!$vacation instanceof Vacation) {
-                continue;
-            }
-
-            $excludedDates = array_flip($vacation->getExDates());
-            foreach ($vacation->getUsers() as $vacationUser) {
-                $vacationUserId = $vacationUser->getId()->toRfc4122();
-                if (!in_array($vacationUserId, $userIds, true)) {
-                    continue;
-                }
-
-                $cursor = $vacation->getStartDate()->setTime(0, 0, 0);
-                $vacationEnd = $vacation->getEndDate()->setTime(23, 59, 59);
-                while ($cursor <= $vacationEnd) {
-                    $dayStart = $cursor->setTime(0, 0, 0);
-                    $dayEnd = $cursor->setTime(23, 59, 59);
-                    if (!isset($excludedDates[$cursor->format('Y-m-d')]) && $shift->getStartAt() <= $dayEnd && $shift->getEndAt() >= $dayStart) {
-                        $vacationUserIds[] = $vacationUserId;
-                        break;
-                    }
-                    $cursor = $cursor->modify('+1 day')->setTime(0, 0, 0);
-                }
-            }
-        }
-
-        $birthdayUserIds = [];
-        foreach ($shift->getUsers() as $user) {
-            if (null === $user->getBirthday()) {
-                continue;
-            }
-
-            $birthdayMonthDay = $user->getBirthday()->format('m-d');
-            $cursor = $shift->getStartAt()->setTime(0, 0, 0);
-            $endCursor = $shift->getEndAt()->setTime(23, 59, 59);
-            while ($cursor <= $endCursor) {
-                if ($cursor->format('m-d') === $birthdayMonthDay) {
-                    $birthdayUserIds[] = $user->getId()->toRfc4122();
-                    break;
-                }
-                $cursor = $cursor->modify('+1 day')->setTime(0, 0, 0);
-            }
-        }
-
-        $warnings = [];
-        $vacationUserIds = array_values(array_unique($vacationUserIds));
-        if ([] !== $vacationUserIds) {
-            $warnings[] = [
-                'level' => 'warning',
-                'code' => 'shift_overlaps_vacation',
-                'message' => 'Смена пересекается с отпуском. Сохранение не заблокировано.',
-                'userIds' => $vacationUserIds,
-            ];
-        }
-
-        $birthdayUserIds = array_values(array_unique($birthdayUserIds));
-        if ([] !== $birthdayUserIds) {
-            $warnings[] = [
-                'level' => 'info',
-                'code' => 'shift_overlaps_birthday',
-                'message' => 'Смена совпадает с днем рождения сотрудника. Сохранение не заблокировано.',
-                'userIds' => $birthdayUserIds,
-            ];
-        }
-
-        return $warnings;
+        return $timezone;
     }
 
     private function itemWithWarnings(array $data, array $warnings, int $status = 200): JsonResponse

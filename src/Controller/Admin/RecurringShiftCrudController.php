@@ -4,7 +4,8 @@ namespace App\Controller\Admin;
 
 use App\Entity\RecurringShift;
 use App\Entity\ShiftType;
-use Doctrine\ORM\EntityManagerInterface;
+use App\Repository\ShiftTypeRepository;
+use Doctrine\ORM\EntityRepository;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Filters;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
@@ -22,6 +23,10 @@ use EasyCorp\Bundle\EasyAdminBundle\Filter\TextFilter;
 
 final class RecurringShiftCrudController extends AbstractCrudController
 {
+    public function __construct(private readonly ShiftTypeRepository $shiftTypeRepository)
+    {
+    }
+
     public static function getEntityFqcn(): string
     {
         return RecurringShift::class;
@@ -39,8 +44,16 @@ final class RecurringShiftCrudController extends AbstractCrudController
     public function configureFields(string $pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
-        yield AssociationField::new('shiftType', 'Тип смены')->setFormTypeOption('choice_label', 'name');
-        yield AssociationField::new('users', 'Пользователи')->setFormTypeOption('choice_label', 'fullName');
+        yield AssociationField::new('shiftType', 'Тип смены')
+            ->setFormTypeOption('choice_label', 'name')
+            ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => $repository->createQueryBuilder('entity')
+                ->andWhere('entity.isActive = true')
+                ->orderBy('entity.name', 'ASC'));
+        yield AssociationField::new('users', 'Пользователи')
+            ->setFormTypeOption('choice_label', 'fullName')
+            ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => $repository->createQueryBuilder('entity')
+                ->andWhere('entity.isActive = true')
+                ->orderBy('entity.fullName', 'ASC'));
         yield TimeField::new('startTime', 'Время начала');
         yield TimeField::new('endTime', 'Время окончания');
         yield TextField::new('timezone', 'Часовой пояс');
@@ -64,8 +77,7 @@ final class RecurringShiftCrudController extends AbstractCrudController
 
     public function createEntity(string $entityFqcn): RecurringShift
     {
-        $em = $this->container->get(EntityManagerInterface::class);
-        $shiftType = $em->getRepository(ShiftType::class)->findOneBy(['isActive' => true]);
+        $shiftType = $this->shiftTypeRepository->findOneBy(['isActive' => true]);
         if (!$shiftType instanceof ShiftType) {
             throw new \RuntimeException('Для создания повторяющейся смены сначала добавьте активный тип смены.');
         }
@@ -74,7 +86,7 @@ final class RecurringShiftCrudController extends AbstractCrudController
             $shiftType,
             new \DateTimeImmutable('09:00'),
             new \DateTimeImmutable('17:00'),
-            'FREQ=DAILY',
+            "DTSTART:20260410T000000Z\nRRULE:FREQ=DAILY",
             'UTC',
         );
     }

@@ -4,7 +4,8 @@ namespace App\Controller\Admin;
 
 use App\Entity\Shift;
 use App\Entity\ShiftType;
-use Doctrine\ORM\EntityManagerInterface;
+use App\Repository\ShiftTypeRepository;
+use Doctrine\ORM\EntityRepository;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Filters;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
@@ -19,6 +20,10 @@ use EasyCorp\Bundle\EasyAdminBundle\Filter\EntityFilter;
 
 final class ShiftCrudController extends AbstractCrudController
 {
+    public function __construct(private readonly ShiftTypeRepository $shiftTypeRepository)
+    {
+    }
+
     public static function getEntityFqcn(): string
     {
         return Shift::class;
@@ -36,8 +41,16 @@ final class ShiftCrudController extends AbstractCrudController
     public function configureFields(string $pageName): iterable
     {
         yield IdField::new('id', 'ID')->onlyOnIndex();
-        yield AssociationField::new('shiftType', 'Тип смены')->setFormTypeOption('choice_label', 'name');
-        yield AssociationField::new('users', 'Пользователи')->setFormTypeOption('choice_label', 'fullName');
+        yield AssociationField::new('shiftType', 'Тип смены')
+            ->setFormTypeOption('choice_label', 'name')
+            ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => $repository->createQueryBuilder('entity')
+                ->andWhere('entity.isActive = true')
+                ->orderBy('entity.name', 'ASC'));
+        yield AssociationField::new('users', 'Пользователи')
+            ->setFormTypeOption('choice_label', 'fullName')
+            ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => $repository->createQueryBuilder('entity')
+                ->andWhere('entity.isActive = true')
+                ->orderBy('entity.fullName', 'ASC'));
         yield DateTimeField::new('startAt', 'Начало');
         yield DateTimeField::new('endAt', 'Окончание');
         yield TextareaField::new('comment', 'Комментарий')->setRequired(false);
@@ -58,8 +71,7 @@ final class ShiftCrudController extends AbstractCrudController
 
     public function createEntity(string $entityFqcn): Shift
     {
-        $em = $this->container->get(EntityManagerInterface::class);
-        $shiftType = $em->getRepository(ShiftType::class)->findOneBy(['isActive' => true]);
+        $shiftType = $this->shiftTypeRepository->findOneBy(['isActive' => true]);
         if (!$shiftType instanceof ShiftType) {
             throw new \RuntimeException('Для создания смены сначала добавьте активный тип смены.');
         }

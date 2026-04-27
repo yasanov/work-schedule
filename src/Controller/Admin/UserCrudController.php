@@ -5,7 +5,10 @@ namespace App\Controller\Admin;
 use App\Entity\Department;
 use App\Entity\Profession;
 use App\Entity\User;
+use App\Repository\DepartmentRepository;
+use App\Repository\ProfessionRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\EntityRepository;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Crud;
 use EasyCorp\Bundle\EasyAdminBundle\Config\Filters;
 use EasyCorp\Bundle\EasyAdminBundle\Controller\AbstractCrudController;
@@ -26,8 +29,11 @@ use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final class UserCrudController extends AbstractCrudController
 {
-    public function __construct(private readonly UserPasswordHasherInterface $passwordHasher)
-    {
+    public function __construct(
+        private readonly UserPasswordHasherInterface $passwordHasher,
+        private readonly ProfessionRepository $professionRepository,
+        private readonly DepartmentRepository $departmentRepository,
+    ) {
     }
 
     public static function getEntityFqcn(): string
@@ -61,9 +67,15 @@ final class UserCrudController extends AbstractCrudController
             ->onlyWhenCreating();
         yield ArrayField::new('roles', 'Роли')->onlyOnIndex();
         yield AssociationField::new('profession', 'Профессия')
-            ->setFormTypeOption('choice_label', 'name');
+            ->setFormTypeOption('choice_label', 'name')
+            ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => $repository->createQueryBuilder('entity')
+                ->andWhere('entity.isActive = true')
+                ->orderBy('entity.name', 'ASC'));
         yield AssociationField::new('department', 'Отдел')
-            ->setFormTypeOption('choice_label', 'name');
+            ->setFormTypeOption('choice_label', 'name')
+            ->setFormTypeOption('query_builder', static fn (EntityRepository $repository) => $repository->createQueryBuilder('entity')
+                ->andWhere('entity.isActive = true')
+                ->orderBy('entity.name', 'ASC'));
         yield BooleanField::new('isActive', 'Активен');
         yield DateTimeField::new('createdAt', 'Создан')->hideOnForm();
         yield DateTimeField::new('updatedAt', 'Обновлен')->hideOnForm();
@@ -81,9 +93,8 @@ final class UserCrudController extends AbstractCrudController
 
     public function createEntity(string $entityFqcn): User
     {
-        $em = $this->container->get(EntityManagerInterface::class);
-        $profession = $em->getRepository(Profession::class)->findOneBy(['isActive' => true]);
-        $department = $em->getRepository(Department::class)->findOneBy(['isActive' => true]);
+        $profession = $this->professionRepository->findOneBy(['isActive' => true]);
+        $department = $this->departmentRepository->findOneBy(['isActive' => true]);
         if (!$profession instanceof Profession || !$department instanceof Department) {
             throw new \RuntimeException('Для создания пользователя сначала добавьте активные профессию и отдел.');
         }
@@ -107,5 +118,4 @@ final class UserCrudController extends AbstractCrudController
         $entityInstance->setPassword($this->passwordHasher->hashPassword($entityInstance, $plainPassword));
         parent::persistEntity($entityManager, $entityInstance);
     }
-
 }

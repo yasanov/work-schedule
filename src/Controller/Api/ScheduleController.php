@@ -75,13 +75,14 @@ final class ScheduleController extends BaseApiController
 
         $rows = ["id,sourceType,startAt,endAt,shiftType,users,comment"];
         foreach ($items as $item) {
+            $shiftTypeName = is_array($item['shiftType'] ?? null) ? (string) ($item['shiftType']['name'] ?? '') : '';
             $rows[] = sprintf(
                 '"%s","%s","%s","%s","%s","%s","%s"',
                 $item['id'],
                 $item['sourceType'],
                 $item['startAt'],
                 $item['endAt'],
-                str_replace('"', '""', $item['shiftType']['name']),
+                str_replace('"', '""', $shiftTypeName),
                 str_replace('"', '""', implode('; ', array_map(static fn (array $user): string => $user['fullName'], $item['users']))),
                 str_replace('"', '""', (string) ($item['comment'] ?? '')),
             );
