@@ -10,7 +10,8 @@ final class SecurityAccessTest extends ApiWebTestCase
     {
         $this->client->request('GET', '/api/admin/users');
 
-        self::assertResponseStatusCodeSame(302);
+        self::assertResponseStatusCodeSame(401);
+        self::assertResponseHeaderSame('content-type', 'application/json');
     }
 
     public function testRoleUserCannotAccessAdminApi(): void
@@ -19,6 +20,7 @@ final class SecurityAccessTest extends ApiWebTestCase
         $this->client->request('GET', '/api/admin/users');
 
         self::assertResponseStatusCodeSame(403);
+        self::assertResponseHeaderSame('content-type', 'application/json');
     }
 
     public function testRoleAdminCanAccessAdminApi(): void
