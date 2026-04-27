@@ -6,10 +6,10 @@ use App\Entity\Department;
 use App\Entity\Profession;
 use App\Entity\ShiftType;
 use App\Entity\User;
-use App\Service\ApiInputService;
 use App\Service\ApiViewService;
 use App\Service\AuditLogger;
 use App\Service\EntityResolver;
+use App\Service\ReferenceEntityService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -21,10 +21,10 @@ final class ReferenceController extends BaseApiController
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
-        private readonly ApiInputService $apiInput,
         private readonly ApiViewService $apiView,
         private readonly EntityResolver $entityResolver,
         private readonly AuditLogger $auditLogger,
+        private readonly ReferenceEntityService $referenceEntityService,
     ) {
     }
 
@@ -48,11 +48,7 @@ final class ReferenceController extends BaseApiController
     #[Route('/professions', name: 'api_admin_professions_create', methods: ['POST'])]
     public function createProfession(Request $request): Response
     {
-        $data = $this->requestData($request);
-        $profession = new Profession($this->apiInput->requiredString($data['name'] ?? null, 'name'));
-        if (array_key_exists('isActive', $data) && !$this->apiInput->bool($data['isActive'])) {
-            $profession->deactivate();
-        }
+        $profession = $this->referenceEntityService->createProfession($this->requestData($request));
 
         $this->entityManager->persist($profession);
         $this->auditLogger->log('created', $profession, $this->getUser() instanceof User ? $this->getUser() : null, null, $this->apiView->profession($profession));
@@ -67,15 +63,8 @@ final class ReferenceController extends BaseApiController
         /** @var Profession $profession */
         $profession = $this->entityResolver->get(Profession::class, $id, 'Профессия не найдена.');
         $before = $this->apiView->profession($profession);
-        $data = $this->requestData($request);
 
-        if (array_key_exists('name', $data)) {
-            $profession->setName($this->apiInput->requiredString($data['name'], 'name'));
-        }
-
-        if (array_key_exists('isActive', $data)) {
-            $this->apiInput->bool($data['isActive']) ? $profession->activate() : $profession->deactivate();
-        }
+        $this->referenceEntityService->updateProfession($profession, $this->requestData($request));
 
         $this->auditLogger->log('updated', $profession, $this->getUser() instanceof User ? $this->getUser() : null, $before, $this->apiView->profession($profession));
         $this->entityManager->flush();
@@ -89,7 +78,9 @@ final class ReferenceController extends BaseApiController
         /** @var Profession $profession */
         $profession = $this->entityResolver->get(Profession::class, $id, 'Профессия не найдена.');
         $before = $this->apiView->profession($profession);
-        $profession->deactivate();
+
+        $this->referenceEntityService->deactivateProfession($profession);
+
         $this->auditLogger->log('deleted', $profession, $this->getUser() instanceof User ? $this->getUser() : null, $before, $this->apiView->profession($profession));
         $this->entityManager->flush();
 
@@ -116,11 +107,7 @@ final class ReferenceController extends BaseApiController
     #[Route('/departments', name: 'api_admin_departments_create', methods: ['POST'])]
     public function createDepartment(Request $request): Response
     {
-        $data = $this->requestData($request);
-        $department = new Department($this->apiInput->requiredString($data['name'] ?? null, 'name'));
-        if (array_key_exists('isActive', $data) && !$this->apiInput->bool($data['isActive'])) {
-            $department->deactivate();
-        }
+        $department = $this->referenceEntityService->createDepartment($this->requestData($request));
 
         $this->entityManager->persist($department);
         $this->auditLogger->log('created', $department, $this->getUser() instanceof User ? $this->getUser() : null, null, $this->apiView->department($department));
@@ -135,15 +122,8 @@ final class ReferenceController extends BaseApiController
         /** @var Department $department */
         $department = $this->entityResolver->get(Department::class, $id, 'Отдел не найден.');
         $before = $this->apiView->department($department);
-        $data = $this->requestData($request);
 
-        if (array_key_exists('name', $data)) {
-            $department->setName($this->apiInput->requiredString($data['name'], 'name'));
-        }
-
-        if (array_key_exists('isActive', $data)) {
-            $this->apiInput->bool($data['isActive']) ? $department->activate() : $department->deactivate();
-        }
+        $this->referenceEntityService->updateDepartment($department, $this->requestData($request));
 
         $this->auditLogger->log('updated', $department, $this->getUser() instanceof User ? $this->getUser() : null, $before, $this->apiView->department($department));
         $this->entityManager->flush();
@@ -157,7 +137,9 @@ final class ReferenceController extends BaseApiController
         /** @var Department $department */
         $department = $this->entityResolver->get(Department::class, $id, 'Отдел не найден.');
         $before = $this->apiView->department($department);
-        $department->deactivate();
+
+        $this->referenceEntityService->deactivateDepartment($department);
+
         $this->auditLogger->log('deleted', $department, $this->getUser() instanceof User ? $this->getUser() : null, $before, $this->apiView->department($department));
         $this->entityManager->flush();
 
@@ -184,15 +166,7 @@ final class ReferenceController extends BaseApiController
     #[Route('/shift-types', name: 'api_admin_shift_types_create', methods: ['POST'])]
     public function createShiftType(Request $request): Response
     {
-        $data = $this->requestData($request);
-        $shiftType = new ShiftType(
-            $this->apiInput->requiredString($data['name'] ?? null, 'name'),
-            $this->apiInput->int($data['durationMinutes'] ?? null, 'durationMinutes'),
-        );
-        $shiftType->setColor($this->apiInput->optionalString($data['color'] ?? null));
-        if (array_key_exists('isActive', $data) && !$this->apiInput->bool($data['isActive'])) {
-            $shiftType->deactivate();
-        }
+        $shiftType = $this->referenceEntityService->createShiftType($this->requestData($request));
 
         $this->entityManager->persist($shiftType);
         $this->auditLogger->log('created', $shiftType, $this->getUser() instanceof User ? $this->getUser() : null, null, $this->apiView->shiftType($shiftType));
@@ -207,23 +181,8 @@ final class ReferenceController extends BaseApiController
         /** @var ShiftType $shiftType */
         $shiftType = $this->entityResolver->get(ShiftType::class, $id, 'Тип смены не найден.');
         $before = $this->apiView->shiftType($shiftType);
-        $data = $this->requestData($request);
 
-        if (array_key_exists('name', $data)) {
-            $shiftType->setName($this->apiInput->requiredString($data['name'], 'name'));
-        }
-
-        if (array_key_exists('durationMinutes', $data)) {
-            $shiftType->setDurationMinutes($this->apiInput->int($data['durationMinutes'], 'durationMinutes'));
-        }
-
-        if (array_key_exists('color', $data)) {
-            $shiftType->setColor($this->apiInput->optionalString($data['color']));
-        }
-
-        if (array_key_exists('isActive', $data)) {
-            $this->apiInput->bool($data['isActive']) ? $shiftType->activate() : $shiftType->deactivate();
-        }
+        $this->referenceEntityService->updateShiftType($shiftType, $this->requestData($request));
 
         $this->auditLogger->log('updated', $shiftType, $this->getUser() instanceof User ? $this->getUser() : null, $before, $this->apiView->shiftType($shiftType));
         $this->entityManager->flush();
@@ -237,7 +196,9 @@ final class ReferenceController extends BaseApiController
         /** @var ShiftType $shiftType */
         $shiftType = $this->entityResolver->get(ShiftType::class, $id, 'Тип смены не найден.');
         $before = $this->apiView->shiftType($shiftType);
-        $shiftType->deactivate();
+
+        $this->referenceEntityService->deactivateShiftType($shiftType);
+
         $this->auditLogger->log('deleted', $shiftType, $this->getUser() instanceof User ? $this->getUser() : null, $before, $this->apiView->shiftType($shiftType));
         $this->entityManager->flush();
 
